@@ -51,17 +51,26 @@ def configure_page() -> None:
     )
 
 
-def get_api_key() -> str:
-    configured_key = os.getenv(
-        "OPENROUTER_API_KEY",
-        os.getenv("GOOGLE_API_KEY", ""),
-    ).strip()
+def get_provider() -> str:
+    return os.getenv("AI_PROVIDER", "openrouter").strip().lower() or "openrouter"
+
+
+def get_env_api_key(provider: str | None = None) -> str:
+    active_provider = (provider or get_provider()).strip().lower()
+    env_var = "OPENROUTER_API_KEY" if active_provider == "openrouter" else "GOOGLE_API_KEY"
+    return os.getenv(env_var, "").strip().strip("\"'")
+
+
+def get_api_key(provider: str | None = None) -> str:
+    configured_key = get_env_api_key(provider)
     if configured_key:
-        return configured_key.strip("\"'")
+        return configured_key
     return st.session_state.get("api_key", "").strip().strip("\"'")
 
 
 def extract_pdf_text(uploaded_file) -> str:
+    if hasattr(uploaded_file, "seek"):
+        uploaded_file.seek(0)
     reader = PdfReader(uploaded_file)
     pages = []
     for page_number, page in enumerate(reader.pages, start=1):
@@ -71,16 +80,36 @@ def extract_pdf_text(uploaded_file) -> str:
     return "\n\n".join(pages).strip()
 
 
-def stream_response(prompt: str, api_key: str) -> Iterator[str]:
-    provider = os.getenv("AI_PROVIDER", "openrouter").strip().lower()
+def stream_response(
+    prompt: str,
+    api_key: str,
+    messages: list[dict[str, str]] | None = None,
+) -> Iterator[str]:
+    provider = get_provider()
     if provider == "openrouter":
-        yield from stream_openrouter(prompt, api_key)
+        yield from stream_openrouter(prompt, api_key, messages=messages)
         return
-    yield from stream_gemini(prompt, api_key)
+    yield from stream_gemini(prompt, api_key, messages=messages)
 
 
-def stream_gemini(prompt: str, api_key: str) -> Iterator[str]:
-    if genai is None:
+def _build_gemini_contents(prompt: str, messages: list[dict[str, str]] | None):
+    if not messages:
+        return prompt
+    formatted = []
+    for msg in messages:
+        role = "model" if msg.get("role") == "assistant" else "user"
+        content = msg.get("content", "")
+        if content:
+            formatted.append({"role": role, "parts": [{"text": content}]})
+    return formatted or prompt
+
+
+def stream_gemini(
+    prompt: str,
+    api_key: str,
+    messages: list[dict[str, str]] | None = None,
+) -> Iterator[str]:
+    if genai is None or types is None:
         raise RuntimeError(
             "The Google GenAI package is not installed. Run: pip install -r requirements.txt"
         )
@@ -89,13 +118,14 @@ def stream_gemini(prompt: str, api_key: str) -> Iterator[str]:
 
     client = genai.Client(api_key=api_key)
     model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    contents = _build_gemini_contents(prompt, messages)
     max_attempts = 3
 
     for attempt in range(1, max_attempts + 1):
         try:
             response = client.models.generate_content_stream(
                 model=model,
-                contents=prompt,
+                contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM_INSTRUCTION,
                     temperature=0.5,
@@ -121,29 +151,43 @@ def stream_gemini(prompt: str, api_key: str) -> Iterator[str]:
             raise
 
 
-def stream_openrouter(prompt: str, api_key: str) -> Iterator[str]:
+def stream_openrouter(
+    prompt: str,
+    api_key: str,
+    messages: list[dict[str, str]] | None = None,
+) -> Iterator[str]:
     if not api_key:
         raise RuntimeError("Enter an OpenRouter API key or set OPENROUTER_API_KEY.")
 
     model = os.getenv("OPENROUTER_MODEL", "openrouter/free")
     max_attempts = 3
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "X-Title": os.getenv("OPENROUTER_APP_NAME", "CampusMate"),
+    }
+    site_url = os.getenv("OPENROUTER_SITE_URL", "").strip()
+    if site_url:
+        headers["HTTP-Referer"] = site_url
+
+    chat_messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
+    if messages:
+        chat_messages.extend(
+            {"role": m["role"], "content": m["content"]}
+            for m in messages
+            if m.get("content")
+        )
+    else:
+        chat_messages.append({"role": "user", "content": prompt})
 
     for attempt in range(1, max_attempts + 1):
         try:
             with requests.post(
                 "https://openrouter.ai/api/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": os.getenv("OPENROUTER_SITE_URL", ""),
-                    "X-Title": os.getenv("OPENROUTER_APP_NAME", "CampusMate"),
-                },
+                headers=headers,
                 json={
                     "model": model,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_INSTRUCTION},
-                        {"role": "user", "content": prompt},
-                    ],
+                    "messages": chat_messages,
                     "stream": True,
                 },
                 stream=True,
@@ -170,6 +214,10 @@ def stream_openrouter(prompt: str, api_key: str) -> Iterator[str]:
                         payload = json.loads(data)
                     except json.JSONDecodeError:
                         continue
+                    if "error" in payload:
+                        err = payload["error"]
+                        msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                        raise RuntimeError(f"OpenRouter error: {msg}")
                     choices = payload.get("choices", [])
                     if not choices:
                         continue
@@ -202,7 +250,13 @@ def render_chat(api_key: str) -> None:
             st.markdown(prompt)
         with st.chat_message("assistant"):
             try:
-                response = st.write_stream(stream_response(prompt, api_key))
+                response = st.write_stream(
+                    stream_response(
+                        prompt,
+                        api_key,
+                        messages=st.session_state.chat_messages,
+                    )
+                )
                 st.session_state.chat_messages.append(
                     {"role": "assistant", "content": response}
                 )
@@ -346,11 +400,8 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Setup")
-        provider = os.getenv("AI_PROVIDER", "openrouter").strip().lower()
-        env_key = os.getenv(
-            "OPENROUTER_API_KEY",
-            os.getenv("GOOGLE_API_KEY", ""),
-        ).strip().strip("\"'")
+        provider = get_provider()
+        env_key = get_env_api_key(provider)
         if env_key:
             api_key = env_key
             st.success("API key loaded from environment")
