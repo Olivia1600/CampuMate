@@ -45,7 +45,7 @@ PDF documents.
 5. Run the app:
 
    ```powershell
-   streamlit run app.py
+   .\.venv\Scripts\python.exe -m streamlit run app.py
    ```
 
 ## Testing
@@ -53,8 +53,15 @@ PDF documents.
 Run the included tests with:
 
 ```powershell
-python -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+## Documentation & Deliverables
+
+- [Project Report](docs/PROJECT_REPORT.md)
+- [Research Paper](docs/RESEARCH_PAPER.md)
+- [Patent Disclosure Document (Draft)](docs/PATENT_DOCUMENT.md)
+- [YouTube Video Script & Demo Guide](docs/VIDEO_SCRIPT.md)
 
 ## Responsible use
 
