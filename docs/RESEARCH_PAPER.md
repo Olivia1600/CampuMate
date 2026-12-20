@@ -1,6 +1,6 @@
 # CampusMate: A Responsible-Use, Multi-Provider Generative AI Study Assistant for Higher Education
 
-**Author:** Olivia1600 (`bhuvanachar2@gmail.com`)  
+**Author:** Bhuvan H G (`bhuvanachar2@gmail.com`)  
 **Repository:** https://github.com/Olivia1600/CampuMate  
 **Date:** December 20, 2026  
 

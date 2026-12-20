@@ -1,7 +1,7 @@
 # Patent Disclosure Document (Draft)
 
 **Title of Invention:** Integrity-Aware, Multi-Provider Generative AI Academic Study Assistant with Page-Indexed Document Grounding  
-**Applicant / Inventor:** Olivia1600 (`bhuvanachar2@gmail.com`)  
+**Applicant / Inventor:** Bhuvan H G (`bhuvanachar2@gmail.com`)  
 **Project Name:** CampusMate  
 **Date:** December 20, 2026  
 

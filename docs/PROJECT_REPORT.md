@@ -2,7 +2,7 @@
 
 **Project Title:** CampusMate — AI-Powered Academic Study Assistance Platform  
 **Repository:** https://github.com/Olivia1600/CampuMate  
-**Author:** Olivia1600 (`bhuvanachar2@gmail.com`)  
+**Author:** Bhuvan H G (`bhuvanachar2@gmail.com`)  
 **Date:** December 20, 2026  
 
 ---
